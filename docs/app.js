@@ -3,26 +3,49 @@ const SF = 'vendor/sf/';
 const NAMES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 let controller = null;
 
+// ---- songs saved on this device (IndexedDB) -------------------------------
+const db = new Promise((ok, no) => {
+  const r = indexedDB.open('songs', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('s', {keyPath: 'file'});
+  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+});
+const tx = async (mode, f) => { const d = await db; return new Promise((ok, no) => {
+  const rq = f(d.transaction('s', mode).objectStore('s')); rq.onsuccess = () => ok(rq.result); rq.onerror = () => no(rq.error); }); };
+const head = (abc, k) => (abc.match(new RegExp(`^${k}:(.*)$`, 'm')) || [, ''])[1].trim();
+async function addSongs(files) {
+  let n = 0;
+  for (const f of files) {
+    if (!/\.abc$/i.test(f.name)) continue;
+    const abc = await f.text();
+    await tx('readwrite', s => s.put({file: f.name, abc, title: head(abc, 'T') || f.name.replace(/\.(song\.)?abc$/i, ''), note: head(abc, 'C')}));
+    n++;
+  }
+  navigator.storage && navigator.storage.persist && navigator.storage.persist();
+  alert(n ? `Added ${n} song${n > 1 ? 's' : ''}.` : 'No .abc files found. Pick the song files (ending .abc).');
+  showCatalog();
+}
+$('add').onclick = () => $('files').click();
+$('files').onchange = e => { addSongs([...e.target.files]); e.target.value = ''; };
+
 // ---- catalog -------------------------------------------------------------
 async function showCatalog() {
   controller && controller.pause && controller.pause();
   $('song').style.display = 'none'; $('catalog').style.display = 'grid';
-  $('back').hidden = true; $('title').textContent = 'My Songs';
-  try {
-    const songs = await (await fetch('library/catalog.json', {cache: 'no-cache'})).json();
-    $('catalog').innerHTML = '';
-    if (!songs.length) throw new Error('empty');
-    songs.forEach(s => {
-      const b = document.createElement('button');
-      b.className = 'card';
-      b.innerHTML = `<b></b><span></span>`;
-      b.firstChild.textContent = s.title; b.lastChild.textContent = s.note || '';
-      b.onclick = () => openSong(s);
-      $('catalog').append(b);
-    });
-  } catch (e) {
-    $('catalog').innerHTML = '<div id=msg>No songs yet. Run <code>python3 sync_library.py &lt;folder&gt;</code>.</div>';
-  }
+  $('back').hidden = true; $('add').hidden = false; $('title').textContent = 'My Songs';
+  const remote = await fetch('library/catalog.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : []).catch(() => []);
+  const local = await tx('readonly', s => s.getAll()).catch(() => []);
+  const songs = [...remote.filter(r => !local.some(l => l.file === r.file)), ...local]
+    .sort((x, y) => x.title.localeCompare(y.title));
+  $('catalog').innerHTML = '';
+  if (!songs.length) $('catalog').innerHTML = '<div id=msg>No songs yet. Tap <b>+ Add songs</b> and pick your <code>.abc</code> files.</div>';
+  songs.forEach(s => {
+    const b = document.createElement('button');
+    b.className = 'card';
+    b.innerHTML = '<b></b><span></span>';
+    b.firstChild.textContent = s.title; b.lastChild.textContent = s.note || '';
+    b.onclick = () => openSong(s);
+    $('catalog').append(b);
+  });
 }
 
 // ---- keyboard ------------------------------------------------------------
@@ -62,9 +85,9 @@ function handMap(tune) {                    // source position -> 'R' | 'L' (fir
 }
 
 async function openSong(s) {
-  const abc = await (await fetch('library/' + s.file)).text();
+  const abc = s.abc || await (await fetch('library/' + s.file)).text();
   $('catalog').style.display = 'none'; $('song').style.display = 'flex';
-  $('back').hidden = false; $('title').textContent = s.title;
+  $('back').hidden = false; $('add').hidden = true; $('title').textContent = s.title;
   const tune = ABCJS.renderAbc('paper', abc, {responsive: 'resize', add_classes: true, paddingbottom: 20})[0];
   const {map, lo, hi} = handMap(tune);
   buildKeyboard(lo, hi);
@@ -106,3 +129,5 @@ async function openSong(s) {
 
 $('back').onclick = showCatalog;
 showCatalog();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
