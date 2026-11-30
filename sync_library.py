@@ -1,11 +1,11 @@
-"""Copy song .abc files into www/library and write catalog.json.
+"""Copy song .abc files into docs/library and write catalog.json.
 
 Usage: python3 sync_library.py <dir-with-abc-files> [...]   (searched recursively)
-Songs are never committed (www/library/ is gitignored).
+Songs are never committed (docs/library/ is gitignored).
 """
 import json, pathlib, re, shutil, sys
 
-lib = pathlib.Path(__file__).parent / "www" / "library"
+lib = pathlib.Path(__file__).parent / "docs" / "library"
 lib.mkdir(parents=True, exist_ok=True)
 for old in lib.glob("*.abc"):
     old.unlink()
